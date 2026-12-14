@@ -93,9 +93,37 @@ npx expo start
 Update `API_BASE_URL` in `mobile/App.js` to point to your local machine IP or deployed Render URL when testing on a physical device.
 
 ## Cloud Deployment (Render)
-- **Live API URL:** _TBD — Deploy Docker container to Render and paste URL here_
-- **Health Check:** `GET <RENDER_URL>/health`
-- **Prediction Endpoint:** `POST <RENDER_URL>/predict`
+- **Live API URL:** `https://baystate-value.onrender.com`
+- **Health Check:** `GET https://baystate-value.onrender.com/health`
+- **Prediction Endpoint:** `POST https://baystate-value.onrender.com/predict`
+
+Test the live cloud deployment:
+```bash
+curl -X POST https://baystate-value.onrender.com/predict \
+  -H "Content-Type: application/json" \
+  -d '{
+    "town": "Cambridge",
+    "zip_code": "02139",
+    "property_type": "Condo",
+    "bedrooms": 2,
+    "bathrooms": 2.0,
+    "living_sqft": 1250,
+    "lot_sqft": 0.0,
+    "year_built": 2015,
+    "asking_price": 1050000.0
+  }'
+```
+
+Sample live response:
+```json
+{
+  "predicted_price": 641890.94,
+  "asking_price": 1050000.0,
+  "price_delta": 408109.06,
+  "delta_pct": 63.58,
+  "verdict": "Overpriced"
+}
+```
 
 ## Mobile App Screenshots
 _TBD — Add iOS / Android Expo screenshots here_

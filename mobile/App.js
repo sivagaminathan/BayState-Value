@@ -11,8 +11,8 @@ import {
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 
-// Update this URL to your deployed Render API URL when running on a physical device
-const API_BASE_URL = "http://localhost:8000";
+// Live Render cloud deployment URL
+const API_BASE_URL = "https://baystate-value.onrender.com";
 
 const PROPERTY_TYPES = ["Single Family", "Condo", "Townhouse", "Multi-Family"];
 
