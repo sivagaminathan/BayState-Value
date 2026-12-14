@@ -1,0 +1,26 @@
+[project]
+name = "baystate-value"
+version = "0.1.0"
+description = "Greater Boston / Massachusetts residential real estate valuation and deal-finder ML system"
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+    "fastapi==0.115.6",
+    "jupyter==1.1.1",
+    "matplotlib==3.10.0",
+    "numpy==2.2.1",
+    "pandas==2.2.3",
+    "pydantic==2.10.4",
+    "requests==2.32.3",
+    "scikit-learn==1.6.0",
+    "seaborn==0.13.2",
+    "uvicorn==0.34.0",
+    "xgboost==2.1.3",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src"]
