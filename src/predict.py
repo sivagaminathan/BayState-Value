@@ -121,10 +121,13 @@ def get_comps_df() -> pd.DataFrame:
 
 
 def find_comparables(property_data: PropertyRequest, k: int = 5) -> pd.DataFrame:
-    """Find top-k recently sold comparable properties."""
+    """Find top-k recently sold comparable properties (preferring same ZIP, then town)."""
     df = get_comps_df()
     town_norm = property_data.town.strip().title()
-    pool = df[(df["town"] == town_norm) & (df["property_type"] == property_data.property_type)]
+    zip_norm = property_data.zip_code.strip().zfill(5)[:5]
+    pool = df[(df["zip_code"] == zip_norm) & (df["property_type"] == property_data.property_type)]
+    if len(pool) < k:
+        pool = df[(df["town"] == town_norm) & (df["property_type"] == property_data.property_type)]
     if len(pool) < k:
         pool = df[df["property_type"] == property_data.property_type]
     if pool.empty:
@@ -185,7 +188,15 @@ def predict(property_data: PropertyRequest) -> ValuationResponse:
     X = bundle["dv_base"].transform([features])
     log_pred = bundle["model_base"].predict(X)[0]
 
-    predicted_price = float(np.expm1(log_pred))
+    ml_price = float(np.expm1(log_pred))
+
+    comps_df = find_comparables(property_data, k=5)
+    comp_low = float(comps_df["price_per_sqft"].quantile(0.25) * property_data.living_sqft)
+    comp_median = float(comps_df["price_per_sqft"].median() * property_data.living_sqft)
+    comp_high = float(comps_df["price_per_sqft"].quantile(0.75) * property_data.living_sqft)
+
+    # Blend ML prediction with empirical comps median so valuation stays grounded in local sales
+    predicted_price = 0.5 * ml_price + 0.5 * comp_median
     asking_price = float(property_data.asking_price)
     price_delta = asking_price - predicted_price
     delta_pct = (price_delta / predicted_price) * 100.0 if predicted_price > 0 else 0.0
@@ -196,11 +207,6 @@ def predict(property_data: PropertyRequest) -> ValuationResponse:
         verdict = "Overpriced"
     else:
         verdict = "Fair Market"
-
-    comps_df = find_comparables(property_data, k=5)
-    comp_low = float(comps_df["price_per_sqft"].quantile(0.25) * property_data.living_sqft)
-    comp_median = float(comps_df["price_per_sqft"].median() * property_data.living_sqft)
-    comp_high = float(comps_df["price_per_sqft"].quantile(0.75) * property_data.living_sqft)
 
     comps_list = [
         ComparableProperty(

@@ -50,11 +50,13 @@ def _fit_xgb(
     X_test = dv.transform(df_test[feature_cols].to_dict(orient="records"))
 
     model = XGBRegressor(
-        n_estimators=400,
-        max_depth=6,
+        n_estimators=300,
+        max_depth=5,
         learning_rate=0.05,
         subsample=0.85,
         colsample_bytree=0.85,
+        min_child_weight=5,
+        reg_lambda=5.0,
         random_state=42,
         n_jobs=-1,
     )
