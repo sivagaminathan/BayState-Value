@@ -40,15 +40,17 @@ See [`notebooks/notebook.ipynb`](notebooks/notebook.ipynb) for:
 - Summary statistics and missing value imputation
 - Target (`price`) and log-transformed price distributions
 - Price-per-sqft boxplots across Greater Boston towns
-- Numerical feature correlation heatmap
+- Numerical feature correlation heatmap & **Mutual Information + XGBoost feature importance analysis**
 - 60% / 20% / 20% train/validation/test split comparison
 
 ## Model Evaluation Summary
 | Model (Target: Actual Sale Price `LS_PRICE`) | Val RMSE | Val MAE | Test RMSE | Test MAE | Test MdAPE | Test PPE20 |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **XGBoost (Property Features)** | \$340,735.37 | \$216,786.64 | \$351,208.43 | \$215,690.71 | **11.6%** | **71.4%** |
+| Ridge Regression (`alpha=10`) | \$462,699.45 | \$270,740.03 | \$429,501.54 | \$260,928.06 | 15.4% | 62.3% |
+| Random Forest (`n=200, depth=14`) | \$347,744.22 | \$220,929.53 | \$359,034.10 | \$217,812.04 | 11.2% | 72.5% |
+| **XGBoost (tuned, `depth=5, reg=5`)** | **\$332,515.86** | **\$211,984.98** | **\$341,097.92** | **\$208,113.42** | **11.6%** | **73.4%** |
 
-*(At inference time, `POST /predict` blends the XGBoost prediction 50/50 with the median `$/sqft` of the top 5 local ZIP/town comparable sales.)*
+*(At inference time, `POST /predict` blends the tuned XGBoost prediction 50/50 with the median `$/sqft` of the top 5 local ZIP/town comparable sales.)*
 
 ## Setup & Usage
 
