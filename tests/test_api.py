@@ -32,7 +32,7 @@ def test_predict() -> None:
         "lot_sqft": 0.0,
         "year_built": 2015,
         "asking_price": 1050000.0,
-        "assessed_value": 850000.0,
+        "assessed_value": None,
     }
     resp = requests.post(f"{API_URL}/predict", json=payload, timeout=10)
     print(f"POST /predict -> {resp.status_code}:")

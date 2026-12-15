@@ -42,7 +42,7 @@ class PropertyRequest(BaseModel):
     year_built: int = Field(..., ge=1700, le=2027, example=2015)
     asking_price: float = Field(..., gt=0.0, example=1050000.0)
     assessed_value: float | None = Field(
-        None, ge=0.0, example=850000.0, description="Optional municipal assessed value"
+        None, ge=0.0, example=None, description="Optional municipal assessed value (not used in prediction)"
     )
 
 
@@ -182,13 +182,8 @@ def predict(property_data: PropertyRequest) -> ValuationResponse:
         "year_built": property_data.year_built,
     }
 
-    if property_data.assessed_value is not None:
-        features["assessed_value"] = property_data.assessed_value
-        X = bundle["dv_assess"].transform([features])
-        log_pred = bundle["model_assess"].predict(X)[0]
-    else:
-        X = bundle["dv_base"].transform([features])
-        log_pred = bundle["model_base"].predict(X)[0]
+    X = bundle["dv_base"].transform([features])
+    log_pred = bundle["model_base"].predict(X)[0]
 
     predicted_price = float(np.expm1(log_pred))
     asking_price = float(property_data.asking_price)
