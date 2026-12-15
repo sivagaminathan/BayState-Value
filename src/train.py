@@ -17,7 +17,7 @@ from sklearn.model_selection import train_test_split
 from xgboost import XGBRegressor
 
 
-CATEGORICAL_COLS = ["town", "zip_code", "property_type"]
+CATEGORICAL_COLS = ["town", "zip_code", "property_type", "style"]
 NUMERICAL_COLS = ["rooms", "stories", "living_sqft", "lot_sqft", "year_built"]
 BASE_FEATURES = CATEGORICAL_COLS + NUMERICAL_COLS
 ASSESSED_FEATURES = BASE_FEATURES + ["assessed_value"]

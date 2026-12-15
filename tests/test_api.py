@@ -99,6 +99,29 @@ def test_brookline_single_family() -> None:
     print(f"Brookline Single Family passed -> predicted=${data['predicted_price']:,.2f}, comps_median=${data['comp_median']:,.2f}")
 
 
+def test_ranch_vs_colonial_comps() -> None:
+    ranch = {
+        "town": "Arlington",
+        "zip_code": "02474",
+        "property_type": "Single Family",
+        "style": "Ranch",
+        "rooms": 6,
+        "stories": 1.0,
+        "living_sqft": 1500,
+        "lot_sqft": 6000.0,
+        "year_built": 1958,
+        "asking_price": 950000.0,
+    }
+    resp = requests.post(f"{API_URL}/predict", json=ranch, timeout=10)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data["comps"]) == 5
+    assert all("ranch" in c["style"].lower() for c in data["comps"]), (
+        f"Non-Ranch comps returned: {[c['style'] for c in data['comps']]}"
+    )
+    print(f"Ranch 1-story comps passed -> predicted=${data['predicted_price']:,.2f}, styles={[c['style'] for c in data['comps']]}")
+
+
 def test_invalid_payload_rejected() -> None:
     bad = {**CAMBRIDGE_CONDO, "asking_price": -100.0}
     resp = requests.post(f"{API_URL}/predict", json=bad, timeout=10)
@@ -113,8 +136,9 @@ if __name__ == "__main__":
         test_assessed_value_ignored()
         test_verdict_thresholds()
         test_brookline_single_family()
+        test_ranch_vs_colonial_comps()
         test_invalid_payload_rejected()
-        print("\nAll 6 API regression tests passed!")
+        print("\nAll 7 API regression tests passed!")
     except Exception as exc:
         print(f"API test failed: {exc}", file=sys.stderr)
         sys.exit(1)

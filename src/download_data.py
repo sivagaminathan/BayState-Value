@@ -48,7 +48,7 @@ def fetch_city_sales(city: str, max_records: int = 1500) -> list[dict]:
     )
     fields = (
         "SITE_ADDR,CITY,ZIP,USE_CODE,LS_DATE,LS_PRICE,TOTAL_VAL,"
-        "RES_AREA,BLD_AREA,LOT_SIZE,YEAR_BUILT,NUM_ROOMS,STORIES_NUM"
+        "RES_AREA,BLD_AREA,LOT_SIZE,YEAR_BUILT,NUM_ROOMS,STORIES_NUM,STYLE"
     )
     params = {
         "where": where,
@@ -77,6 +77,7 @@ def clean_records(records: list[dict]) -> pd.DataFrame:
         raw["ZIP"].fillna("02108").astype(str).str.strip().str.zfill(5).str[:5]
     )
     df["property_type"] = raw["USE_CODE"].map(USE_CODE_TO_PROPERTY_TYPE)
+    df["style"] = raw["STYLE"].fillna("Unknown").astype(str).str.strip().str.title()
     df["rooms"] = pd.to_numeric(raw["NUM_ROOMS"], errors="coerce")
     df["stories"] = pd.to_numeric(raw["STORIES_NUM"], errors="coerce").fillna(2.0)
     res_area = pd.to_numeric(raw["RES_AREA"], errors="coerce").fillna(0.0)

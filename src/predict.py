@@ -23,8 +23,8 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 MODEL_PATH = Path(os.getenv("MODEL_PATH", str(PROJECT_ROOT / "models" / "model.bin")))
 DATA_PATH = Path(os.getenv("DATA_PATH", str(PROJECT_ROOT / "data" / "boston_housing.csv")))
 
-COMP_NUM_COLS = ["living_sqft", "year_built", "rooms", "lot_sqft"]
-COMP_WEIGHTS = np.array([2.5, 0.8, 1.0, 0.5])
+COMP_NUM_COLS = ["living_sqft", "stories", "year_built", "rooms", "lot_sqft"]
+COMP_WEIGHTS = np.array([2.5, 2.0, 1.0, 1.0, 0.5])
 
 
 class PropertyRequest(BaseModel):
@@ -34,6 +34,9 @@ class PropertyRequest(BaseModel):
     zip_code: str = Field(..., example="02139", description="5-digit Massachusetts ZIP code")
     property_type: Literal["Single Family", "Condo", "Townhouse", "Multi-Family"] = Field(
         ..., example="Condo"
+    )
+    style: str | None = Field(
+        None, example=None, description="Optional architectural style (e.g., Ranch, Colonial, Cape)"
     )
     rooms: int = Field(5, ge=1, le=20, example=5)
     stories: float = Field(1.0, ge=1.0, le=10.0, example=1.0)
@@ -53,6 +56,8 @@ class ComparableProperty(BaseModel):
     town: str
     zip_code: str
     property_type: str
+    style: str
+    stories: float
     sale_date: str
     sale_price: float
     assessed_value: float
@@ -121,22 +126,46 @@ def get_comps_df() -> pd.DataFrame:
 
 
 def find_comparables(property_data: PropertyRequest, k: int = 5) -> pd.DataFrame:
-    """Find top-k recently sold comparable properties (preferring same ZIP, then town)."""
+    """Find top-k recently sold comparable properties with style/stories fallback."""
     df = get_comps_df()
     town_norm = property_data.town.strip().title()
     zip_norm = property_data.zip_code.strip().zfill(5)[:5]
-    pool = df[(df["zip_code"] == zip_norm) & (df["property_type"] == property_data.property_type)]
-    if len(pool) < k:
-        pool = df[(df["town"] == town_norm) & (df["property_type"] == property_data.property_type)]
-    if len(pool) < k:
-        pool = df[df["property_type"] == property_data.property_type]
+    style_norm = property_data.style.strip().title() if property_data.style else None
+
+    base_zip = df[(df["zip_code"] == zip_norm) & (df["property_type"] == property_data.property_type)]
+    base_town = df[(df["town"] == town_norm) & (df["property_type"] == property_data.property_type)]
+    base_type = df[df["property_type"] == property_data.property_type]
+
+    # Progressive fallback: (1) ZIP + style/stories -> (2) town + style/stories -> (3) ZIP -> (4) town -> (5) type
+    candidates: list[pd.DataFrame] = []
+    if style_norm:
+        candidates.extend([
+            base_zip[base_zip["style"].str.contains(style_norm, case=False, na=False)],
+            base_town[base_town["style"].str.contains(style_norm, case=False, na=False)],
+        ])
+    candidates.extend([
+        base_zip[(base_zip["stories"] - property_data.stories).abs() <= 0.5],
+        base_town[(base_town["stories"] - property_data.stories).abs() <= 0.5],
+        base_zip,
+        base_town,
+        base_type,
+        df,
+    ])
+
+    pool = next((c for c in candidates if len(c) >= k), df)
     if pool.empty:
         pool = df
 
     scaler = StandardScaler()
     X_pool = scaler.fit_transform(pool[COMP_NUM_COLS].values)
     X_q = scaler.transform(
-        [[property_data.living_sqft, property_data.year_built, property_data.rooms, property_data.lot_sqft]]
+        [[
+            property_data.living_sqft,
+            property_data.stories,
+            property_data.year_built,
+            property_data.rooms,
+            property_data.lot_sqft,
+        ]]
     )
 
     nn = NearestNeighbors(n_neighbors=min(k, len(pool)))
@@ -200,6 +229,7 @@ def predict(property_data: PropertyRequest) -> ValuationResponse:
         "town": property_data.town.strip().title(),
         "zip_code": property_data.zip_code.strip().zfill(5)[:5],
         "property_type": property_data.property_type,
+        "style": property_data.style.strip().title() if property_data.style else "Unknown",
         "rooms": property_data.rooms,
         "stories": property_data.stories,
         "living_sqft": property_data.living_sqft,
@@ -236,6 +266,8 @@ def predict(property_data: PropertyRequest) -> ValuationResponse:
             town=str(row["town"]),
             zip_code=str(row["zip_code"]),
             property_type=str(row["property_type"]),
+            style=str(row.get("style", "Unknown")),
+            stories=float(row.get("stories", 1.0)),
             sale_date=str(row["sale_date"]),
             sale_price=round(float(row["price"]), 2),
             assessed_value=round(float(row["assessed_value"]), 2),
