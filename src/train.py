@@ -1,8 +1,9 @@
-"""Train the BayState Value Greater Boston housing price prediction model.
+"""Train the BayState Value v2 Greater Boston sold-price prediction models.
 
-Loads ``data/boston_housing.csv``, cleans missing values, splits into
-train/val/test (60%/20%/20%), fits a ``DictVectorizer`` + tuned ``XGBRegressor``
-pipeline, evaluates RMSE and MAE, and exports ``models/model.bin``.
+Loads ``data/boston_housing.csv`` (real 2024+ MassGIS sales), splits into
+train/val/test (60%/20%/20%), fits two ``DictVectorizer`` + ``XGBRegressor``
+pipelines (features-only and features + assessed_value), evaluates RMSE, MAE,
+MdAPE, and PPE20, and exports ``models/model.bin``.
 """
 
 import pickle
@@ -17,49 +18,36 @@ from xgboost import XGBRegressor
 
 
 CATEGORICAL_COLS = ["town", "zip_code", "property_type"]
-NUMERICAL_COLS = ["bedrooms", "bathrooms", "living_sqft", "lot_sqft", "year_built"]
-FEATURE_COLS = CATEGORICAL_COLS + NUMERICAL_COLS
+NUMERICAL_COLS = ["rooms", "stories", "living_sqft", "lot_sqft", "year_built"]
+BASE_FEATURES = CATEGORICAL_COLS + NUMERICAL_COLS
+ASSESSED_FEATURES = BASE_FEATURES + ["assessed_value"]
 TARGET_COL = "price"
 
 
-def load_and_clean_data(csv_path: Path) -> pd.DataFrame:
-    """Load dataset and impute missing values deterministically."""
-    df = pd.read_csv(csv_path, dtype={"zip_code": str})
-    df["lot_sqft"] = df["lot_sqft"].fillna(0.0)
-    df["year_built"] = df["year_built"].fillna(df["year_built"].median())
-    return df
+def _eval_metrics(y_true: np.ndarray, y_pred: np.ndarray) -> dict[str, float]:
+    """Compute RMSE, MAE, MdAPE (%), and PPE20 (% within +/-20%)."""
+    ape = np.abs(y_true - y_pred) / y_true * 100.0
+    return {
+        "rmse": float(root_mean_squared_error(y_true, y_pred)),
+        "mae": float(mean_absolute_error(y_true, y_pred)),
+        "mdape": float(np.median(ape)),
+        "ppe20": float(np.mean(ape <= 20.0) * 100.0),
+    }
 
 
-def prepare_features(df: pd.DataFrame) -> list[dict]:
-    """Convert feature columns into a list of dicts for DictVectorizer."""
-    return df[FEATURE_COLS].to_dict(orient="records")
-
-
-def train_and_save(
-    data_path: Path | None = None,
-    model_path: Path | None = None,
-) -> dict[str, float]:
-    """Train the winning XGBoost pipeline and save it to disk."""
-    project_root = Path(__file__).resolve().parent.parent
-    data_path = data_path or (project_root / "data" / "boston_housing.csv")
-    model_path = model_path or (project_root / "models" / "model.bin")
-    model_path.parent.mkdir(parents=True, exist_ok=True)
-
-    df = load_and_clean_data(data_path)
-
-    # 60% train, 20% val, 20% test
-    df_full_train, df_test = train_test_split(df, test_size=0.20, random_state=42)
-    df_train, df_val = train_test_split(df_full_train, test_size=0.25, random_state=42)
-
+def _fit_xgb(
+    df_train: pd.DataFrame,
+    df_val: pd.DataFrame,
+    df_test: pd.DataFrame,
+    feature_cols: list[str],
+) -> tuple[DictVectorizer, XGBRegressor, dict[str, float], dict[str, float]]:
+    """Fit a DictVectorizer + XGBRegressor pipeline and return val/test metrics."""
     dv = DictVectorizer(sparse=False)
-    X_train = dv.fit_transform(prepare_features(df_train))
+    X_train = dv.fit_transform(df_train[feature_cols].to_dict(orient="records"))
     y_train = np.log1p(df_train[TARGET_COL].values)
 
-    X_val = dv.transform(prepare_features(df_val))
-    y_val_raw = df_val[TARGET_COL].values
-
-    X_test = dv.transform(prepare_features(df_test))
-    y_test_raw = df_test[TARGET_COL].values
+    X_val = dv.transform(df_val[feature_cols].to_dict(orient="records"))
+    X_test = dv.transform(df_test[feature_cols].to_dict(orient="records"))
 
     model = XGBRegressor(
         n_estimators=400,
@@ -72,28 +60,62 @@ def train_and_save(
     )
     model.fit(X_train, y_train)
 
-    val_preds = np.expm1(model.predict(X_val))
-    test_preds = np.expm1(model.predict(X_test))
+    val_metrics = _eval_metrics(df_val[TARGET_COL].values, np.expm1(model.predict(X_val)))
+    test_metrics = _eval_metrics(df_test[TARGET_COL].values, np.expm1(model.predict(X_test)))
+    return dv, model, val_metrics, test_metrics
 
-    metrics = {
-        "val_rmse": float(root_mean_squared_error(y_val_raw, val_preds)),
-        "val_mae": float(mean_absolute_error(y_val_raw, val_preds)),
-        "test_rmse": float(root_mean_squared_error(y_test_raw, test_preds)),
-        "test_mae": float(mean_absolute_error(y_test_raw, test_preds)),
+
+def train_and_save(
+    data_path: Path | None = None,
+    model_path: Path | None = None,
+) -> dict[str, dict[str, float]]:
+    """Train both v2 sold-price pipelines and save them to disk."""
+    project_root = Path(__file__).resolve().parent.parent
+    data_path = data_path or (project_root / "data" / "boston_housing.csv")
+    model_path = model_path or (project_root / "models" / "model.bin")
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+
+    df = pd.read_csv(data_path, dtype={"zip_code": str, "sale_date": str})
+
+    df_full_train, df_test = train_test_split(df, test_size=0.20, random_state=42)
+    df_train, df_val = train_test_split(df_full_train, test_size=0.25, random_state=42)
+
+    dv_base, model_base, val_base, test_base = _fit_xgb(df_train, df_val, df_test, BASE_FEATURES)
+    dv_assess, model_assess, val_assess, test_assess = _fit_xgb(
+        df_train, df_val, df_test, ASSESSED_FEATURES
+    )
+
+    print("1) Property Features Only -> Sale Price:")
+    print(
+        f"   Val  -> RMSE: ${val_base['rmse']:,.2f} | MAE: ${val_base['mae']:,.2f} "
+        f"| MdAPE: {val_base['mdape']:.1f}% | PPE20: {val_base['ppe20']:.1f}%"
+    )
+    print(
+        f"   Test -> RMSE: ${test_base['rmse']:,.2f} | MAE: ${test_base['mae']:,.2f} "
+        f"| MdAPE: {test_base['mdape']:.1f}% | PPE20: {test_base['ppe20']:.1f}%"
+    )
+
+    print("2) Features + Assessed Value -> Sale Price:")
+    print(
+        f"   Val  -> RMSE: ${val_assess['rmse']:,.2f} | MAE: ${val_assess['mae']:,.2f} "
+        f"| MdAPE: {val_assess['mdape']:.1f}% | PPE20: {val_assess['ppe20']:.1f}%"
+    )
+    print(
+        f"   Test -> RMSE: ${test_assess['rmse']:,.2f} | MAE: ${test_assess['mae']:,.2f} "
+        f"| MdAPE: {test_assess['mdape']:.1f}% | PPE20: {test_assess['ppe20']:.1f}%"
+    )
+
+    bundle = {
+        "dv_base": dv_base,
+        "model_base": model_base,
+        "dv_assess": dv_assess,
+        "model_assess": model_assess,
     }
-
-    print(
-        f"Validation -> RMSE: ${metrics['val_rmse']:,.2f} | MAE: ${metrics['val_mae']:,.2f}"
-    )
-    print(
-        f"Test       -> RMSE: ${metrics['test_rmse']:,.2f} | MAE: ${metrics['test_mae']:,.2f}"
-    )
-
     with open(model_path, "wb") as f_out:
-        pickle.dump((dv, model), f_out)
-    print(f"Saved model pipeline to {model_path}")
+        pickle.dump(bundle, f_out)
+    print(f"Saved v2 model bundle to {model_path}")
 
-    return metrics
+    return {"val_base": val_base, "test_base": test_base, "val_assess": val_assess, "test_assess": test_assess}
 
 
 if __name__ == "__main__":

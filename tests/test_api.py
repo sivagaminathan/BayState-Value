@@ -26,12 +26,13 @@ def test_predict() -> None:
         "town": "Cambridge",
         "zip_code": "02139",
         "property_type": "Condo",
-        "bedrooms": 2,
-        "bathrooms": 2.0,
+        "rooms": 5,
+        "stories": 1.0,
         "living_sqft": 1250,
         "lot_sqft": 0.0,
         "year_built": 2015,
         "asking_price": 1050000.0,
+        "assessed_value": 850000.0,
     }
     resp = requests.post(f"{API_URL}/predict", json=payload, timeout=10)
     print(f"POST /predict -> {resp.status_code}:")
@@ -39,8 +40,19 @@ def test_predict() -> None:
     print(json.dumps(data, indent=2))
 
     assert resp.status_code == 200
-    for key in ("predicted_price", "asking_price", "price_delta", "delta_pct", "verdict"):
+    for key in (
+        "predicted_price",
+        "asking_price",
+        "price_delta",
+        "delta_pct",
+        "verdict",
+        "comp_low",
+        "comp_median",
+        "comp_high",
+        "comps",
+    ):
         assert key in data, f"Missing key: {key}"
+    assert len(data["comps"]) == 5
     assert data["verdict"] in ("Underpriced Deal", "Fair Market", "Overpriced")
 
 

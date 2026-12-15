@@ -1,9 +1,8 @@
-"""Reproducible real-world City of Boston residential property dataset downloader.
+"""Reproducible Greater Boston sold-property & assessment dataset downloader.
 
-Fetches public residential property assessment records from the City of Boston
-Open Data CKAN API (no API key required), cleans missing/zero values, maps
-land-use codes to property types, and saves the cleaned dataset to
-``data/boston_housing.csv``.
+Fetches public residential sales (2024+) and tax assessment records from the
+MassGIS Level 3 Property Tax Parcels FeatureServer (no API key required),
+cleans missing/zero values, and saves the dataset to ``data/boston_housing.csv``.
 """
 
 from pathlib import Path
@@ -11,89 +10,100 @@ import pandas as pd
 import requests
 
 
-CKAN_URL = "https://data.boston.gov/api/3/action/datastore_search"
-RESOURCE_ID = "ee73430d-96c0-423e-ad21-c4cfb54c8961"
+MASSGIS_ASSESS_URL = (
+    "https://arcgisserver.digital.mass.gov/arcgisserver/rest/services/"
+    "AGOL/MassachusettsPropertyTaxParcels/FeatureServer/4/query"
+)
 
-LU_TO_PROPERTY_TYPE = {
-    "R1": "Single Family",
-    "CD": "Condo",
-    "R2": "Multi-Family",
-    "R3": "Multi-Family",
-    "R4": "Multi-Family",
-    "A": "Multi-Family",
+USE_CODE_TO_PROPERTY_TYPE = {
+    "101": "Single Family",
+    "102": "Condo",
+    "104": "Multi-Family",
+    "105": "Multi-Family",
 }
 
+TARGET_CITIES = (
+    "BOSTON",
+    "CAMBRIDGE",
+    "SOMERVILLE",
+    "BROOKLINE",
+    "NEWTON",
+    "MEDFORD",
+    "ARLINGTON",
+    "WATERTOWN",
+    "QUINCY",
+    "MALDEN",
+)
 
-def _parse_numeric(series: pd.Series) -> pd.Series:
-    """Strip commas/dollar signs and coerce to numeric."""
-    return pd.to_numeric(
-        series.astype(str).str.replace(",", "", regex=False).str.replace("$", "", regex=False).str.strip(),
-        errors="coerce",
+
+def fetch_city_sales(city: str, max_records: int = 1500) -> list[dict]:
+    """Fetch recent residential sales (2024+) for a single MA municipality."""
+    where = (
+        f"UPPER(CITY) = '{city}' "
+        "AND USE_CODE IN ('101','102','104','105') "
+        "AND LS_DATE >= '20240101' "
+        "AND LS_PRICE >= 150000 AND LS_PRICE <= 5000000 "
+        "AND TOTAL_VAL >= 50000 "
+        "AND (RES_AREA >= 400 OR BLD_AREA >= 400)"
     )
-
-
-def fetch_boston_records(total_limit: int = 10000, batch_size: int = 5000) -> list[dict]:
-    """Fetch records in batches from the City of Boston CKAN datastore API."""
-    records: list[dict] = []
-    for offset in range(0, total_limit, batch_size):
-        params = {
-            "resource_id": RESOURCE_ID,
-            "limit": batch_size,
-            "offset": offset,
-        }
-        resp = requests.get(CKAN_URL, params=params, timeout=30)
-        resp.raise_for_status()
-        payload = resp.json()
-        if not payload.get("success"):
-            raise RuntimeError(f"CKAN API returned unsuccessful response at offset {offset}")
-        batch = payload["result"]["records"]
-        if not batch:
-            break
-        records.extend(batch)
-    return records
+    fields = (
+        "SITE_ADDR,CITY,ZIP,USE_CODE,LS_DATE,LS_PRICE,TOTAL_VAL,"
+        "RES_AREA,BLD_AREA,LOT_SIZE,YEAR_BUILT,NUM_ROOMS,STORIES_NUM"
+    )
+    params = {
+        "where": where,
+        "outFields": fields,
+        "resultOffset": 0,
+        "resultRecordCount": max_records,
+        "returnGeometry": "false",
+        "f": "json",
+    }
+    resp = requests.get(MASSGIS_ASSESS_URL, params=params, timeout=30)
+    resp.raise_for_status()
+    payload = resp.json()
+    return [f["attributes"] for f in payload.get("features", [])]
 
 
 def clean_records(records: list[dict]) -> pd.DataFrame:
-    """Clean raw CKAN records into the BayState Value schema."""
+    """Clean raw MassGIS L3_ASSESS records into the BayState Value v2 schema."""
     raw = pd.DataFrame(records)
-
-    # Filter to residential land-use codes
-    raw = raw[raw["LU"].isin(LU_TO_PROPERTY_TYPE.keys())].copy()
+    if raw.empty:
+        raise RuntimeError("No records returned from MassGIS API.")
 
     df = pd.DataFrame()
+    df["address"] = raw["SITE_ADDR"].fillna("").astype(str).str.strip()
     df["town"] = raw["CITY"].fillna("Boston").astype(str).str.strip().str.title()
     df["zip_code"] = (
-        raw["ZIP_CODE"]
-        .fillna("02108")
-        .astype(str)
-        .str.strip()
-        .str.zfill(5)
-        .str[:5]
+        raw["ZIP"].fillna("02108").astype(str).str.strip().str.zfill(5).str[:5]
     )
-    df["property_type"] = raw["LU"].map(LU_TO_PROPERTY_TYPE)
-    df["bedrooms"] = _parse_numeric(raw["BED_RMS"])
-    full_bth = _parse_numeric(raw["FULL_BTH"]).fillna(0.0)
-    hlf_bth = _parse_numeric(raw["HLF_BTH"]).fillna(0.0)
-    df["bathrooms"] = full_bth + 0.5 * hlf_bth
-    df["living_sqft"] = _parse_numeric(raw["LIVING_AREA"])
-    df["lot_sqft"] = _parse_numeric(raw["LAND_SF"]).fillna(0.0)
-    df["year_built"] = _parse_numeric(raw["YR_BUILT"])
-    df["price"] = _parse_numeric(raw["TOTAL_VALUE"])
+    df["property_type"] = raw["USE_CODE"].map(USE_CODE_TO_PROPERTY_TYPE)
+    df["rooms"] = pd.to_numeric(raw["NUM_ROOMS"], errors="coerce")
+    df["stories"] = pd.to_numeric(raw["STORIES_NUM"], errors="coerce").fillna(2.0)
+    res_area = pd.to_numeric(raw["RES_AREA"], errors="coerce").fillna(0.0)
+    bld_area = pd.to_numeric(raw["BLD_AREA"], errors="coerce").fillna(0.0)
+    df["living_sqft"] = res_area.where(res_area >= 400, bld_area)
+    df["lot_sqft"] = pd.to_numeric(raw["LOT_SIZE"], errors="coerce").fillna(0.0)
+    df["year_built"] = pd.to_numeric(raw["YEAR_BUILT"], errors="coerce")
+    df["assessed_value"] = pd.to_numeric(raw["TOTAL_VAL"], errors="coerce")
+    df["sale_date"] = raw["LS_DATE"].astype(str).str.strip()
+    df["price"] = pd.to_numeric(raw["LS_PRICE"], errors="coerce")
 
-    # Drop rows with invalid/missing core fields or extreme non-residential outliers
-    df = df.dropna(subset=["bedrooms", "living_sqft", "price"])
+    df = df.dropna(subset=["property_type", "living_sqft", "assessed_value", "price"])
     df = df[
-        (df["living_sqft"] >= 300)
-        & (df["living_sqft"] <= 15000)
-        & (df["price"] >= 100_000)
-        & (df["price"] <= 15_000_000)
-        & (df["bathrooms"] >= 0.5)
-        & (df["bedrooms"] >= 0)
+        (df["living_sqft"] >= 400)
+        & (df["living_sqft"] <= 10000)
+        & (df["price"] >= 150_000)
+        & (df["price"] <= 5_000_000)
+        & (df["assessed_value"] >= 50_000)
     ].copy()
 
-    df["bedrooms"] = df["bedrooms"].astype(int)
+    df["rooms"] = df["rooms"].fillna(df["rooms"].median()).clip(lower=1, upper=20).astype(int)
     df["living_sqft"] = df["living_sqft"].astype(int)
-    df["year_built"] = df["year_built"].fillna(df["year_built"].median()).astype(int)
+    df["year_built"] = (
+        df["year_built"].fillna(df["year_built"].median()).clip(lower=1700, upper=2027).astype(int)
+    )
+    df["assessed_value"] = df["assessed_value"].astype(float)
+    df["price"] = df["price"].astype(float)
 
     return df.reset_index(drop=True)
 
@@ -104,11 +114,16 @@ def main() -> None:
     data_dir.mkdir(parents=True, exist_ok=True)
     output_path = data_dir / "boston_housing.csv"
 
-    print("Fetching real property assessment records from data.boston.gov...")
-    records = fetch_boston_records(total_limit=10000, batch_size=5000)
-    df = clean_records(records)
+    print("Fetching real 2024+ Greater Boston sold records from MassGIS...")
+    all_records: list[dict] = []
+    for city in TARGET_CITIES:
+        city_rows = fetch_city_sales(city, max_records=1500)
+        print(f"  {city.title()}: {len(city_rows)} records")
+        all_records.extend(city_rows)
+
+    df = clean_records(all_records)
     df.to_csv(output_path, index=False)
-    print(f"Saved {len(df)} real Boston residential rows to {output_path}")
+    print(f"Saved {len(df)} Greater Boston sold residential rows to {output_path}")
 
 
 if __name__ == "__main__":

@@ -11,8 +11,9 @@ COPY pyproject.toml uv.lock README.md ./
 # Install dependencies without dev/editable overhead
 RUN uv sync --frozen --no-dev
 
-# Copy application code and trained model
+# Copy application code, dataset (for comps lookup), and trained model
 COPY src/ ./src/
+COPY data/ ./data/
 COPY models/ ./models/
 
 EXPOSE 8000
