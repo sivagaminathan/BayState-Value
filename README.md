@@ -3,7 +3,7 @@
 An end-to-end Machine Learning Engineering capstone project for the **DataTalks.Club Machine Learning Zoomcamp** (Capstone 1).
 
 ## Project Overview
-**BayState Value** predicts fair market residential home prices across Greater Boston and surrounding Massachusetts towns (`predicted_price`) based on location (`town`, `zip_code`), `property_type`, `bedrooms`, `bathrooms`, `living_sqft`, `lot_sqft`, and `year_built`.
+**BayState Value** predicts fair market residential sale prices across Greater Boston (`predicted_price`) using real 2024+ closed sales from MassGIS (`town`, `zip_code`, `property_type`, `rooms`, `stories`, `living_sqft`, `lot_sqft`, `year_built`) and returns the **top 5 comparable recent sales (`comps`)** along with a `comp_low`–`comp_high` range.
 
 It compares the predicted fair market value against a listing's `asking_price` to compute `price_delta` and `delta_pct`, and classifies properties into:
 - **Underpriced Deal**: >5% below predicted fair value
@@ -34,7 +34,7 @@ BayState-Value/
 ```
 
 ## Dataset & EDA
-`src/download_data.py` fetches real public residential property assessment records from the **City of Boston Open Data CKAN API** (`data.boston.gov`, no API key required), cleans missing/zero values, maps land-use codes (`R1`, `CD`, `R2`–`R4`, `A`) to property types, and saves `7,247` cleaned residential rows to `data/boston_housing.csv`.
+`src/download_data.py` fetches real 2024+ closed residential sales (`LS_PRICE`, `LS_DATE`) and tax parcel records from the **MassGIS Level 3 Property Tax Parcels FeatureServer** (no API key required) across Cambridge, Brookline, Arlington, and Malden, saving `4,478` cleaned residential sales to `data/boston_housing.csv`.
 
 See [`notebooks/notebook.ipynb`](notebooks/notebook.ipynb) for:
 - Summary statistics and missing value imputation
@@ -44,11 +44,11 @@ See [`notebooks/notebook.ipynb`](notebooks/notebook.ipynb) for:
 - 60% / 20% / 20% train/validation/test split comparison
 
 ## Model Evaluation Summary
-| Model | Val RMSE ($) | Val MAE ($) | Test RMSE ($) | Test MAE ($) |
-| :--- | :---: | :---: | :---: | :---: |
-| **XGBoost (tuned)** | **$138,299.45** | **$91,630.38** | **$135,161.56** | **$93,241.52** |
+| Model (Target: Actual Sale Price `LS_PRICE`) | Val RMSE | Val MAE | Test RMSE | Test MAE | Test MdAPE | Test PPE20 |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **XGBoost (Property Features)** | \$340,735.37 | \$216,786.64 | \$351,208.43 | \$215,690.71 | **11.6%** | **71.4%** |
 
-*(See `notebooks/notebook.ipynb` for full comparison against Ridge Regression and Random Forest.)*
+*(At inference time, `POST /predict` blends the XGBoost prediction 50/50 with the median `$/sqft` of the top 5 local ZIP/town comparable sales.)*
 
 ## Setup & Usage
 
@@ -105,8 +105,8 @@ curl -X POST https://baystate-value.onrender.com/predict \
     "town": "Cambridge",
     "zip_code": "02139",
     "property_type": "Condo",
-    "bedrooms": 2,
-    "bathrooms": 2.0,
+    "rooms": 5,
+    "stories": 1.0,
     "living_sqft": 1250,
     "lot_sqft": 0.0,
     "year_built": 2015,

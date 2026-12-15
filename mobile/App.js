@@ -20,8 +20,8 @@ export default function App() {
   const [town, setTown] = useState("Cambridge");
   const [zipCode, setZipCode] = useState("02139");
   const [propertyType, setPropertyType] = useState("Condo");
-  const [bedrooms, setBedrooms] = useState("2");
-  const [bathrooms, setBathrooms] = useState("2.0");
+  const [rooms, setRooms] = useState("5");
+  const [stories, setStories] = useState("1.0");
   const [livingSqft, setLivingSqft] = useState("1250");
   const [lotSqft, setLotSqft] = useState("0");
   const [yearBuilt, setYearBuilt] = useState("2015");
@@ -44,8 +44,8 @@ export default function App() {
           town: town.trim(),
           zip_code: zipCode.trim(),
           property_type: propertyType,
-          bedrooms: parseInt(bedrooms, 10) || 0,
-          bathrooms: parseFloat(bathrooms) || 1.0,
+          rooms: parseInt(rooms, 10) || 5,
+          stories: parseFloat(stories) || 1.0,
           living_sqft: parseInt(livingSqft, 10) || 1000,
           lot_sqft: parseFloat(lotSqft) || 0.0,
           year_built: parseInt(yearBuilt, 10) || 1990,
@@ -122,20 +122,20 @@ export default function App() {
 
           <View style={styles.row}>
             <View style={styles.half}>
-              <Text style={styles.label}>Bedrooms</Text>
+              <Text style={styles.label}>Total Rooms</Text>
               <TextInput
                 style={styles.input}
-                value={bedrooms}
-                onChangeText={setBedrooms}
+                value={rooms}
+                onChangeText={setRooms}
                 keyboardType="number-pad"
               />
             </View>
             <View style={styles.half}>
-              <Text style={styles.label}>Bathrooms</Text>
+              <Text style={styles.label}>Stories</Text>
               <TextInput
                 style={styles.input}
-                value={bathrooms}
-                onChangeText={setBathrooms}
+                value={stories}
+                onChangeText={setStories}
                 keyboardType="decimal-pad"
               />
             </View>
@@ -231,6 +231,36 @@ export default function App() {
                 </Text>
               </View>
             </View>
+
+            {result.comp_median && (
+              <>
+                <View style={styles.divider} />
+                <Text style={styles.resultLabel}>Comps Range (25th - 75th Pct)</Text>
+                <Text style={styles.resultSubValue}>
+                  {formatCurrency(result.comp_low)} - {formatCurrency(result.comp_high)} (Median{" "}
+                  {formatCurrency(result.comp_median)})
+                </Text>
+              </>
+            )}
+
+            {result.comps && result.comps.length > 0 && (
+              <>
+                <View style={styles.divider} />
+                <Text style={styles.compsHeading}>Top {result.comps.length} Comparable Sales</Text>
+                {result.comps.map((comp, idx) => (
+                  <View key={`${comp.address}-${idx}`} style={styles.compCard}>
+                    <Text style={styles.compAddress}>{comp.address}</Text>
+                    <Text style={styles.compMeta}>
+                      {comp.town} ({comp.zip_code}) • Sold {comp.sale_date}
+                    </Text>
+                    <Text style={styles.compPrice}>
+                      {formatCurrency(comp.sale_price)} • {comp.living_sqft} sqft • Built{" "}
+                      {comp.year_built} (${Math.round(comp.price_per_sqft)}/sqft)
+                    </Text>
+                  </View>
+                ))}
+              </>
+            )}
           </View>
         )}
       </ScrollView>
@@ -314,4 +344,16 @@ const styles = StyleSheet.create({
   resultValue: { fontSize: 30, fontWeight: "800", color: "#0f172a", marginTop: 2 },
   resultSubValue: { fontSize: 16, fontWeight: "700", color: "#1e293b", marginTop: 2 },
   divider: { height: 1, backgroundColor: "#e2e8f0", marginVertical: 14 },
+  compsHeading: { fontSize: 14, fontWeight: "700", color: "#0f172a", marginBottom: 8 },
+  compCard: {
+    backgroundColor: "#f8fafc",
+    borderRadius: 8,
+    padding: 10,
+    marginBottom: 8,
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+  },
+  compAddress: { fontSize: 14, fontWeight: "700", color: "#0f172a" },
+  compMeta: { fontSize: 12, color: "#64748b", marginTop: 2 },
+  compPrice: { fontSize: 13, fontWeight: "600", color: "#2563eb", marginTop: 4 },
 });

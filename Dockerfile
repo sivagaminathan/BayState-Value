@@ -11,10 +11,10 @@ COPY pyproject.toml uv.lock README.md ./
 # Install dependencies without dev/editable overhead
 RUN uv sync --frozen --no-dev
 
-# Copy application code, dataset (for comps lookup), and trained model
+# Copy application code and trained model, then fetch MassGIS sold dataset for comps
 COPY src/ ./src/
-COPY data/ ./data/
 COPY models/ ./models/
+RUN uv run --no-sync python src/download_data.py
 
 EXPOSE 8000
 
