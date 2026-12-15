@@ -83,6 +83,17 @@ def startup_event() -> None:
         get_model()
 
 
+@app.get("/")
+def root() -> dict[str, object]:
+    """Root endpoint listing available API routes."""
+    return {
+        "service": "BayState Value API",
+        "docs": "/docs",
+        "health": "/health",
+        "predict": "POST /predict",
+    }
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     """Health check endpoint."""
